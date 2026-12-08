@@ -23,6 +23,28 @@ git clone https://github.com/dake2482/hongguo-dl ~/.claude/skills/hongguo-dl
 
 装好后对 AI 说「下载短剧《XXX》」即可，AI 会按 [SKILL.md](SKILL.md) 的工作流执行。
 
+## 当前可用版本（2026-12-08 实测）
+
+默认克隆的 hongguo-web 已包含上游 **v1.4.0 分集接口修复**与 **v1.3.5 播放取流修复**，并保留 fork 的 H.265 编码协商：
+
+| 环节 | 当前方式 |
+|---|---|
+| 搜索 | App 签名接口；不再依赖官网 SSR `searchList` |
+| 分集列表 | `POST /novel/player/multi_video_detail/v1`；旧 `multi_video_detail/preload/v1` 已废弃 |
+| 播放取流 | `POST reading.snssdk.com/novel/player/video_model/v1/` + `core/thl-sign.js` 便携签名器 |
+| 空响应回退 | `video_tab` GET → 旧 `player/v1` POST |
+| 特殊编码 | 仅 ByteVC2 时，尽力协商 H.265 档位 |
+
+验证结果：自检 **244/244**，剧名搜索成功，真实单集下载生成可读取的 MP4。
+
+**已有安装不是自动热更新**：需要拉取新代码并重启旧服务，否则 8000 端口上的旧进程会一直生效。
+
+```bash
+git -C /path/to/hongguo-web pull --ff-only
+python3 /path/to/hongguo-dl/scripts/hongguo.py stop
+python3 /path/to/hongguo-dl/scripts/hongguo.py search "剧名"
+```
+
 ### 直接当命令行用
 
 ```bash
@@ -94,7 +116,21 @@ macOS 同理：`brew install python git node` 后走第 3 步。不需要 AI 宿
 - **下载个别集失败**：任务会列出失败集，重跑同一条 download 命令即可续传。
 - **服务起不来**：看日志；端口冲突时换 `HONGGUO_PORT`。
 - **搜索不到**：换更短的关键词（去掉标点只搜主干词）。
-- **突然全部空响应/取直链失败**：大概率是红果上游接口协议又变了（近期已变过两次）。处理：进 hongguo-web 检出目录 `git pull` 更新后重启服务（`hongguo.py stop` 再跑任意命令），skill 本身无需改动。
+- **「App 未返回剧集列表（空 data，疑似风控）」**：典型原因是仍在使用已废弃的 `multi_video_detail/preload/v1`。进 hongguo-web 检出目录 `git pull --ff-only`，执行 `hongguo.py stop` 后重跑命令；不要靠轮换设备身份硬试。
+- **搜索成功、下载仍空响应**：分集与播放是两条链路。确认新版播放签名文件 `server/src/core/thl-sign.js` 已存在，并重启服务，不能只看版本号。
+- **fork 暂未更新时的应急用法**：单独克隆上游，显式指定服务目录、下载目录并关闭自动打开浏览器；先停掉旧实例再运行：
+
+  ```bash
+  git clone --depth 1 https://github.com/sunnysky123/hongguo-web.git /tmp/hongguo-web-upstream
+  python3 scripts/hongguo.py stop
+  HONGGUO_WEB_DIR=/tmp/hongguo-web-upstream \
+  HONGGUO_DOWNLOAD_DIR="$HOME/Downloads/hongguo" \
+  HG_OPEN_BROWSER=0 \
+  python3 scripts/hongguo.py search "剧名"
+  ```
+
+- **单集下载一直 running**：停任务并重启服务后，用 `download <series_id> --start N --end N` 补该集；交付前除核对文件数外，可用 ffprobe 逐集检查时长（ffprobe 仅校验用，不是下载依赖）。
+- **突然全部空响应/取直链失败**：先按上面两项确认代码与服务进程都已更新，再检查网络。
 
 ## 许可
 
